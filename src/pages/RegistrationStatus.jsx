@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, Link, useSearchParams } from 'react-router-dom';
 import { sendToGoogleSheets } from '../services/sheets';
 
 export default function RegistrationStatus() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
+  const syncedSheetOrderRef = useRef('');
 
   // Support both search params (?orderId=...) and hash-query
   const orderId = searchParams.get('orderId') ||
@@ -94,6 +95,26 @@ export default function RegistrationStatus() {
     statusData?.paymentStatus === 'OBSERVED_SUCCESS' ||
     statusData?.paymentStatus === 'RECONCILED' ||
     statusData?.paymentStatus === 'SUCCESS';
+
+  useEffect(() => {
+    if (isPaid && orderId && syncedSheetOrderRef.current !== orderId) {
+      syncedSheetOrderRef.current = orderId;
+      const utrRef = statusData?.utr || `UPI-${Date.now().toString(36).toUpperCase()}`;
+      try {
+        localStorage.setItem(`order_${orderId}`, JSON.stringify({
+          ...(statusData || {}),
+          paymentStatus: 'VERIFIED_PAID',
+          utr: utrRef
+        }));
+      } catch {}
+      sendToGoogleSheets({
+        action: 'UPDATE_PAYMENT',
+        orderId,
+        paid: 'PAID',
+        utr: utrRef
+      });
+    }
+  }, [isPaid, orderId, statusData]);
 
   const isPending = statusData?.paymentStatus === 'PENDING_PAYMENT' ||
     statusData?.paymentStatus === 'MANUAL_REVIEW';
@@ -211,7 +232,7 @@ export default function RegistrationStatus() {
                     <div>
                       <span style={{ fontSize: '0.75rem', opacity: 0.6, textTransform: 'uppercase' }}>Department &amp; Year</span>
                       <p style={{ fontWeight: 600, fontSize: '1.05rem', marginTop: '0.2rem' }}>
-                        {statusData.department.toUpperCase()} · {statusData.year.toUpperCase()}
+                        {(statusData.department || 'KJSCE').toUpperCase()}{statusData.year ? ` · ${statusData.year.toUpperCase()}` : ''}
                       </p>
                     </div>
                     <div>
@@ -222,7 +243,7 @@ export default function RegistrationStatus() {
                     </div>
                     <div>
                       <span style={{ fontSize: '0.75rem', opacity: 0.6, textTransform: 'uppercase' }}>Amount Paid</span>
-                      <p style={{ fontWeight: 600, fontSize: '1.05rem', marginTop: '0.2rem' }}>₹{statusData.amountRupees}.00</p>
+                      <p style={{ fontWeight: 600, fontSize: '1.05rem', marginTop: '0.2rem' }}>₹{Number(statusData.amountRupees || 0).toFixed(2)}</p>
                     </div>
                     <div>
                       <span style={{ fontSize: '0.75rem', opacity: 0.6, textTransform: 'uppercase' }}>Order Reference</span>
