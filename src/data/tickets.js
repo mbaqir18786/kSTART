@@ -12,7 +12,7 @@ export const TICKETS = [
   {
     id: 'tech',
     name: 'Technical Interview',
-    price: 50, // Default placeholder: ₹50
+    price: 1, // Trial price: ₹1
     desc: 'Deep-dive domain interview with alumni engineers covering Data Structures, Algorithms, System Design & Core Branch Concepts.',
     tags: 'Core / Tech Domains',
     badge: 'Popular',
@@ -21,7 +21,7 @@ export const TICKETS = [
   {
     id: 'non-tech',
     name: 'Non-Technical Interview',
-    price: 40, // Default placeholder: ₹40
+    price: 2, // Trial price: ₹2
     desc: 'Managerial & HR round preparation focusing on behavioral questions, case studies, situational judgment and leadership scenarios.',
     tags: 'Consulting / Product / HR',
     badge: 'Essential',
@@ -30,7 +30,7 @@ export const TICKETS = [
   {
     id: 'mock',
     name: 'Mock Interview',
-    price: 30, // Default placeholder: ₹30
+    price: 3, // Trial price: ₹3
     desc: 'Full-simulation trial interview with real-time alumni feedback, scorecards, resume vetting and body language review.',
     tags: 'Aptitude + Simulation + GD',
     badge: 'Recommended',
