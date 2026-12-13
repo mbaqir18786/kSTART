@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { TICKETS } from '../data/tickets';
-import { sendToGoogleSheets } from '../services/sheets';
 
 export default function Contact() {
   const location = useLocation();
-  const navigate = useNavigate();
 
   // Selected ticket passes
   const [selectedTicketIds, setSelectedTicketIds] = useState(() => {
@@ -15,7 +13,8 @@ export default function Contact() {
     return ['tech'];
   });
 
-  const [ticketOptions, setTicketOptions] = useState(TICKETS);
+  const [ticketOptions] = useState(TICKETS);
+  const [passesConfig, setPassesConfig] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [resumeName, setResumeName] = useState('');
@@ -32,30 +31,34 @@ export default function Contact() {
     terms: false
   });
 
-  // Fetch ticket pricing if a backend is configured
+  // Check which Vihaya passes/combos are active on the Vercel backend
   useEffect(() => {
     window.scrollTo(0, 0);
-    const backendUrl = import.meta.env.VITE_BACKEND_URL || 'https://ac-pay-gateway.onrender.com';
-    if (backendUrl) {
-      fetch(`${backendUrl}/api/kickstart/tickets`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.tickets && Array.isArray(data.tickets) && data.tickets.length > 0) {
-            setTicketOptions(data.tickets);
-          }
-        })
-        .catch(() => {});
-    }
+    fetch('/api/vihaya/passes')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.configuredKeys)) {
+          setPassesConfig(data);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const allowMultiSelect =
+    !passesConfig ||
+    passesConfig.multiSelectSupported ||
+    passesConfig.anyComboConfigured ||
+    passesConfig.configuredKeys.length === 0;
 
   // Sync ticket passed via route state
   useEffect(() => {
     if (location.state?.ticket) {
-      setSelectedTicketIds((prev) =>
-        prev.includes(location.state.ticket) ? prev : [...prev, location.state.ticket]
-      );
+      setSelectedTicketIds((prev) => {
+        if (!allowMultiSelect) return [location.state.ticket];
+        return prev.includes(location.state.ticket) ? prev : [...prev, location.state.ticket];
+      });
     }
-  }, [location.state?.ticket]);
+  }, [location.state?.ticket, allowMultiSelect]);
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -82,12 +85,14 @@ export default function Contact() {
 
   const toggleTicket = (ticketId) => {
     setSelectedTicketIds((prev) => {
+      if (!allowMultiSelect) {
+        return [ticketId];
+      }
       if (prev.includes(ticketId)) {
         if (prev.length === 1) return prev; // keep at least one
         return prev.filter((id) => id !== ticketId);
-      } else {
-        return [...prev, ticketId];
       }
+      return [...prev, ticketId];
     });
   };
 
@@ -110,82 +115,63 @@ export default function Contact() {
 
     setSubmitting(true);
 
-    const generatedOrderId = `KS26-${formData.department.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const registrationData = {
-      action: 'REGISTER',
-      orderId: generatedOrderId,
-      fullName: formData.fullName,
-      rollNumber: formData.rollNumber,
-      department: formData.department.toUpperCase(),
-      year: formData.year.toUpperCase(),
-      collegeEmail: formData.collegeEmail,
-      phone: formData.phone,
-      selectedTicketNames: selectedTickets.map((t) => t.name).join(', '),
-      amountRupees: calculatedTotal,
-      resumeName: resumeName || 'Not uploaded',
-      whyKickstart: formData.whyKickstart || '',
-      paid: 'NOT PAID'
-    };
-
     try {
-      // 1. Sync to Google Sheets
-      await sendToGoogleSheets(registrationData);
-
-      // Save locally as fallback for client-side status review
-      try {
-        localStorage.setItem(`order_${generatedOrderId}`, JSON.stringify({
-          orderId: generatedOrderId,
-          studentName: formData.fullName,
+      // Create Vihaya payment link ONLY — candidate details are NOT saved to Google Sheets yet
+      const res = await fetch('/api/vihaya/create-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: formData.fullName,
           rollNumber: formData.rollNumber,
           department: formData.department,
           year: formData.year,
-          ticketNames: selectedTickets.map((t) => t.name).join(', '),
-          amountRupees: calculatedTotal,
-          paymentStatus: 'PENDING_PAYMENT'
-        }));
-      } catch (storageErr) {
-        // localStorage ignore
+          collegeEmail: formData.collegeEmail,
+          phone: formData.phone,
+          selectedTicketIds,
+          resumeName: resumeName || 'Not uploaded',
+          whyKickstart: formData.whyKickstart || ''
+        })
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json') ? await res.json() : null;
+
+      if (!res.ok || !data?.paymentLinkUrl) {
+        throw new Error(
+          data?.error ||
+            `Payment session could not be created (HTTP ${res.status}). Ensure Vihaya API keys & Event IDs are configured.`
+        );
       }
 
-      // 2. Also attempt backend API if a backend server URL is configured
-      const backendUrl = import.meta.env.VITE_BACKEND_URL || 'https://ac-pay-gateway.onrender.com';
-      if (backendUrl) {
-        try {
-          const res = await fetch(`${backendUrl}/api/kickstart/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              fullName: formData.fullName,
-              rollNumber: formData.rollNumber,
-              department: formData.department,
-              year: formData.year,
-              collegeEmail: formData.collegeEmail,
-              phone: formData.phone,
-              selectedTicketIds,
-              resumeName,
-              whyKickstart: formData.whyKickstart,
-              orderId: generatedOrderId
-            })
-          });
-
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.checkoutUrl) {
-              window.location.href = data.checkoutUrl;
-              return;
-            }
-          }
-        } catch (apiErr) {
-          // Backend API unreachable, proceed with client status flow
-        }
+      // Hold details locally in browser ONLY while awaiting payment callback (never saved to DB/Sheets until verified PAID)
+      try {
+        localStorage.setItem(
+          `pending_${data.orderId}`,
+          JSON.stringify({
+            orderId: data.orderId,
+            eventId: data.eventId,
+            registrationId: data.registrationId,
+            paymentLinkId: data.paymentLinkId,
+            fullName: formData.fullName.trim(),
+            rollNumber: formData.rollNumber.trim().toUpperCase(),
+            department: formData.department.toUpperCase(),
+            year: formData.year.toUpperCase(),
+            collegeEmail: formData.collegeEmail.trim().toLowerCase(),
+            phone: formData.phone.trim(),
+            selectedTicketNames: data.ticketNames || selectedTickets.map((t) => t.name).join(', '),
+            amountRupees: data.amountRupees ?? calculatedTotal,
+            resumeName: resumeName || 'Not uploaded',
+            whyKickstart: formData.whyKickstart || ''
+          })
+        );
+      } catch {
+        // localStorage unavailable; server signed cookie will carry session across redirect
       }
 
-      // 3. Navigate to registration status page
-      navigate(`/registration-status?orderId=${encodeURIComponent(generatedOrderId)}`);
+      window.location.href = data.paymentLinkUrl;
     } catch (err) {
       console.error('[Registration Error]:', err);
-      setErrorMsg(err.message || 'Failed to submit registration. Please try again.');
+      setErrorMsg(err.message || 'Failed to start payment checkout. Please try again.');
       setSubmitting(false);
     }
   };
@@ -254,7 +240,7 @@ export default function Contact() {
 
             <div className="summary-gateway-badge">
               <span className="gateway-dot" />
-              <span>Processed securely via AC-Pay Portal</span>
+              <span>Processed securely via Vihaya · Razorpay</span>
             </div>
           </div>
 
@@ -291,7 +277,9 @@ export default function Contact() {
             <div className="form-block">
               <div className="form-block-header">
                 <h3>Select Interview Passes</h3>
-                <span className="form-block-hint">Choose one or multiple tracks</span>
+                <span className="form-block-hint">
+                  {allowMultiSelect ? 'Choose one or multiple tracks' : 'Choose one interview track per pass'}
+                </span>
               </div>
 
               <div className="tracks-grid">
@@ -306,7 +294,7 @@ export default function Contact() {
                       <div className="track-card-top">
                         <span className="track-badge">{t.badge || 'Track'}</span>
                         <div className={`track-checkbox-pill ${isSelected ? 'checked' : ''}`}>
-                          {isSelected ? '✓ Selected' : '+ Add'}
+                          {isSelected ? '✓ Selected' : allowMultiSelect ? '+ Add' : 'Select'}
                         </div>
                       </div>
 
@@ -500,7 +488,7 @@ export default function Contact() {
                 />
                 <span className="custom-check" />
                 <span className="checkbox-text">
-                  I confirm that all candidate details are accurate and agree to proceed to AC-Pay to complete my pass registration.
+                  I confirm that all candidate details are accurate and agree to proceed to payment to complete my pass registration.
                 </span>
               </label>
 
@@ -510,7 +498,7 @@ export default function Contact() {
                 disabled={submitting}
               >
                 {submitting ? (
-                  <span>Generating Secure AC-Pay Session...</span>
+                  <span>Redirecting to Secure Payment...</span>
                 ) : (
                   <span>Proceed to Payment · ₹{calculatedTotal}.00 →</span>
                 )}

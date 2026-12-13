@@ -1,13 +1,8 @@
 {
   "rewrites": [
     {
-      "source": "/api/kickstart/:path*",
-      "destination": "https://ac-pay-gateway.onrender.com/api/kickstart/:path*"
-    },
-    {
-      "source": "/(.*)",
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]
 }
-  
