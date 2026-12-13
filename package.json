@@ -8,9 +8,7 @@
         "dev": "vite",
         "build": "vite build",
         "preview": "vite preview",
-        "host": "vite --host",
-        "server": "node server/index.js",
-        "start": "node server/index.js"
+        "host": "vite --host"
     },
     "keywords": [],
     "author": "M Baqir",
