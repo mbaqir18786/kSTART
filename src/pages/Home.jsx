@@ -497,7 +497,7 @@ export default function Home() {
               <span>Register Now</span>
               <span className="register-pill-arrow">→</span>
             </Link>
-            <span className="register-cta-note">✦ Passes from ₹30 · All Engineering Branches Eligible</span>
+            <span className="register-cta-note">✦ Passes from ₹1 · All Engineering Branches Eligible</span>
           </div>
         </div>
       </section>
