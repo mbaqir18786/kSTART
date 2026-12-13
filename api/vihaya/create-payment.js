@@ -1,8 +1,8 @@
 import {
-  normalizeComboKey,
-  resolveEventIdForCombo,
-  resolvePublicHttpsOrigin,
+  getVihayaEventId,
   readJsonBody,
+  resolvePublicHttpsOrigin,
+  resolveSelectedPass,
   serializeCookie,
   signSessionToken,
   vihayaPost,
@@ -26,7 +26,9 @@ export default async function handler(req, res) {
     year,
     collegeEmail,
     phone,
+    selectedTicketId,
     selectedTicketIds,
+    basicDomain,
     resumeName,
     whyKickstart,
   } = body;
@@ -46,23 +48,19 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Contact number is required.' });
   }
 
-  const comboKey = normalizeComboKey(selectedTicketIds);
-  if (!comboKey) {
-    return res.status(400).json({ error: 'Please select at least one interview track.' });
+  const pass = resolveSelectedPass(selectedTicketId, selectedTicketIds);
+  if (!pass) {
+    return res.status(400).json({ error: 'Please select a valid interview pass.' });
   }
 
-  const { definition, eventId } = resolveEventIdForCombo(comboKey);
-  if (!definition) {
-    return res.status(400).json({ error: 'Unsupported pass selection.' });
-  }
-  if (!eventId) {
+  const cleanDomain = String(basicDomain || '').trim();
+  if (pass.needsDomainChoice && !cleanDomain) {
     return res.status(400).json({
-      error: `Payment pass "${definition.label}" (₹${definition.amountRupees}) is not linked to a Vihaya Event yet (${definition.envVar}).`,
-      missingEnvVar: definition.envVar,
-      comboKey,
+      error: 'Please select your preferred interview domain (Core, Tech, or Non-Tech) for the Basic pass.',
     });
   }
 
+  const eventId = getVihayaEventId();
   const deptCode = String(department || 'KJSCE').trim().toUpperCase();
   const yearCode = String(year || '').trim().toUpperCase();
   const orderId = `KS27-${deptCode}-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -70,11 +68,15 @@ export default async function handler(req, res) {
   const siteOrigin = resolvePublicHttpsOrigin(req);
   const callbackUrl = `${siteOrigin}/registration-status?orderId=${encodeURIComponent(orderId)}&eventId=${encodeURIComponent(eventId)}`;
 
+  const displayPassName = pass.needsDomainChoice
+    ? `${pass.name} (${cleanDomain})`
+    : pass.name;
+
   const customFields = {
     'Roll Number': cleanRoll,
     Department: deptCode,
     Year: yearCode,
-    'Pass Tracks': definition.label,
+    'Pass Tier': displayPassName,
     Resume: String(resumeName || 'Not uploaded').slice(0, 120),
     'Order Reference': orderId,
   };
@@ -87,25 +89,29 @@ export default async function handler(req, res) {
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
+      specialPrice: pass.vihayaName,
       customFields,
       paymentMode: 'link',
       callbackUrl,
     });
 
     if (!vihayaRes.ok) {
-      const msg = vihayaRes.data?.error || vihayaRes.data?.message || `Vihaya returned HTTP ${vihayaRes.status}`;
+      const msg =
+        vihayaRes.data?.error || vihayaRes.data?.message || `Vihaya returned HTTP ${vihayaRes.status}`;
       return res.status(vihayaRes.status >= 400 ? vihayaRes.status : 502).json({ error: msg });
     }
 
     const { registrationId, paymentLinkId, paymentLinkUrl, amount, currency } = vihayaRes.data;
 
-    // Strictly prevent bypassing payment if the Vihaya event was accidentally left as ₹0 (Free)
+    // Strictly prevent bypassing payment if no Razorpay payment link was returned
     if (!paymentLinkUrl || !paymentLinkId) {
       return res.status(400).json({
         error:
-          'This Vihaya event is currently set to Free (₹0) and did not return a payment link. Set its paid price in the Vihaya dashboard first.',
+          'Vihaya did not return a payment link for this ticket tier. Check that your event and ticket tiers are published as Paid.',
       });
     }
+
+    const resolvedRupees = amount ? Number(amount) / 100 : pass.price;
 
     const candidateData = {
       orderId,
@@ -118,8 +124,8 @@ export default async function handler(req, res) {
       year: yearCode,
       collegeEmail: cleanEmail,
       phone: cleanPhone,
-      selectedTicketNames: definition.label,
-      amountRupees: amount ? Number(amount) / 100 : definition.amountRupees,
+      selectedTicketNames: displayPassName,
+      amountRupees: resolvedRupees,
       currency: currency || 'INR',
       resumeName: String(resumeName || 'Not uploaded').slice(0, 120),
       whyKickstart: String(whyKickstart || '').trim().slice(0, 280),
@@ -135,8 +141,8 @@ export default async function handler(req, res) {
       registrationId,
       paymentLinkId,
       paymentLinkUrl,
-      amountRupees: candidateData.amountRupees,
-      ticketNames: candidateData.selectedTicketNames,
+      amountRupees: resolvedRupees,
+      ticketNames: displayPassName,
     });
   } catch (err) {
     console.error('[Vihaya create-payment error]:', err?.message || err);

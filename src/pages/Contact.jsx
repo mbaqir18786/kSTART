@@ -1,20 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { TICKETS } from '../data/tickets';
+import { TICKETS, TICKET_MAP } from '../data/tickets';
 
 export default function Contact() {
   const location = useLocation();
 
-  // Selected ticket passes
-  const [selectedTicketIds, setSelectedTicketIds] = useState(() => {
-    if (location.state?.ticket) {
-      return [location.state.ticket];
-    }
-    return ['tech'];
+  // Selected ticket pass (1:1 with Vihaya ticket tiers)
+  const [selectedTicketId, setSelectedTicketId] = useState(() => {
+    const incoming = location.state?.ticket;
+    return incoming && TICKET_MAP[incoming] ? incoming : 'duo-core-tech';
   });
 
-  const [ticketOptions] = useState(TICKETS);
-  const [passesConfig, setPassesConfig] = useState(null);
+  const [basicDomain, setBasicDomain] = useState('Tech');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [resumeName, setResumeName] = useState('');
@@ -31,34 +28,17 @@ export default function Contact() {
     terms: false
   });
 
-  // Check which Vihaya passes/combos are active on the Vercel backend
   useEffect(() => {
     window.scrollTo(0, 0);
-    fetch('/api/vihaya/passes')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data && Array.isArray(data.configuredKeys)) {
-          setPassesConfig(data);
-        }
-      })
-      .catch(() => {});
   }, []);
-
-  const allowMultiSelect =
-    !passesConfig ||
-    passesConfig.multiSelectSupported ||
-    passesConfig.anyComboConfigured ||
-    passesConfig.configuredKeys.length === 0;
 
   // Sync ticket passed via route state
   useEffect(() => {
-    if (location.state?.ticket) {
-      setSelectedTicketIds((prev) => {
-        if (!allowMultiSelect) return [location.state.ticket];
-        return prev.includes(location.state.ticket) ? prev : [...prev, location.state.ticket];
-      });
+    const incoming = location.state?.ticket;
+    if (incoming && TICKET_MAP[incoming]) {
+      setSelectedTicketId(incoming);
     }
-  }, [location.state?.ticket, allowMultiSelect]);
+  }, [location.state?.ticket]);
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -83,28 +63,18 @@ export default function Contact() {
     if (input) input.value = '';
   };
 
-  const toggleTicket = (ticketId) => {
-    setSelectedTicketIds((prev) => {
-      if (!allowMultiSelect) {
-        return [ticketId];
-      }
-      if (prev.includes(ticketId)) {
-        if (prev.length === 1) return prev; // keep at least one
-        return prev.filter((id) => id !== ticketId);
-      }
-      return [...prev, ticketId];
-    });
-  };
-
-  const selectedTickets = ticketOptions.filter((t) => selectedTicketIds.includes(t.id));
-  const calculatedTotal = selectedTickets.reduce((sum, t) => sum + (t.price || 0), 0);
+  const selectedTicket = TICKET_MAP[selectedTicketId] || TICKETS[0];
+  const calculatedTotal = selectedTicket?.price || 0;
+  const displayPassName = selectedTicket?.needsDomainChoice
+    ? `${selectedTicket.name} (${basicDomain})`
+    : selectedTicket?.name;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
 
-    if (selectedTicketIds.length === 0) {
-      setErrorMsg('Please select at least one interview track to continue.');
+    if (!selectedTicket) {
+      setErrorMsg('Please select an interview pass to continue.');
       return;
     }
 
@@ -127,7 +97,8 @@ export default function Contact() {
           year: formData.year,
           collegeEmail: formData.collegeEmail,
           phone: formData.phone,
-          selectedTicketIds,
+          selectedTicketId: selectedTicket.id,
+          basicDomain: selectedTicket.needsDomainChoice ? basicDomain : '',
           resumeName: resumeName || 'Not uploaded',
           whyKickstart: formData.whyKickstart || ''
         })
@@ -139,11 +110,11 @@ export default function Contact() {
       if (!res.ok || !data?.paymentLinkUrl) {
         throw new Error(
           data?.error ||
-            `Payment session could not be created (HTTP ${res.status}). Ensure Vihaya API keys & Event IDs are configured.`
+            `Payment session could not be created (HTTP ${res.status}). Ensure Vihaya API key is configured.`
         );
       }
 
-      // Hold details locally in browser ONLY while awaiting payment callback (never saved to DB/Sheets until verified PAID)
+      // Hold details locally ONLY while awaiting payment callback (never saved to DB/Sheets until verified PAID)
       try {
         localStorage.setItem(
           `pending_${data.orderId}`,
@@ -158,14 +129,14 @@ export default function Contact() {
             year: formData.year.toUpperCase(),
             collegeEmail: formData.collegeEmail.trim().toLowerCase(),
             phone: formData.phone.trim(),
-            selectedTicketNames: data.ticketNames || selectedTickets.map((t) => t.name).join(', '),
+            selectedTicketNames: data.ticketNames || displayPassName,
             amountRupees: data.amountRupees ?? calculatedTotal,
             resumeName: resumeName || 'Not uploaded',
             whyKickstart: formData.whyKickstart || ''
           })
         );
       } catch {
-        // localStorage unavailable; server signed cookie will carry session across redirect
+        // localStorage unavailable; server signed cookie carries session across redirect
       }
 
       window.location.href = data.paymentLinkUrl;
@@ -218,19 +189,17 @@ export default function Contact() {
           <div className="live-summary-card">
             <div className="summary-card-header">
               <span className="summary-card-eyebrow">Pass Breakdown</span>
-              <span className="summary-card-count">{selectedTickets.length} Selected</span>
+              <span className="summary-card-count">1 Pass</span>
             </div>
 
             <div className="summary-passes-list">
-              {selectedTickets.map((t) => (
-                <div key={t.id} className="summary-pass-row">
-                  <div className="summary-pass-title">
-                    <span className="summary-dot" />
-                    <span>{t.name}</span>
-                  </div>
-                  <span className="summary-pass-price">₹{t.price}</span>
+              <div className="summary-pass-row">
+                <div className="summary-pass-title">
+                  <span className="summary-dot" />
+                  <span>{displayPassName}</span>
                 </div>
-              ))}
+                <span className="summary-pass-price">₹{calculatedTotal}</span>
+              </div>
             </div>
 
             <div className="summary-total-row">
@@ -273,28 +242,26 @@ export default function Contact() {
           )}
 
           <form className="contact-form" onSubmit={handleSubmit}>
-            {/* Step 1: Track Selection */}
+            {/* Step 1: Pass Selection */}
             <div className="form-block">
               <div className="form-block-header">
-                <h3>Select Interview Passes</h3>
-                <span className="form-block-hint">
-                  {allowMultiSelect ? 'Choose one or multiple tracks' : 'Choose one interview track per pass'}
-                </span>
+                <h3>Select Your KickStart Pass</h3>
+                <span className="form-block-hint">All passes include Aptitude Test + GD</span>
               </div>
 
               <div className="tracks-grid">
-                {ticketOptions.map((t) => {
-                  const isSelected = selectedTicketIds.includes(t.id);
+                {TICKETS.map((t) => {
+                  const isSelected = selectedTicketId === t.id;
                   return (
                     <div
                       key={t.id}
-                      onClick={() => toggleTicket(t.id)}
+                      onClick={() => setSelectedTicketId(t.id)}
                       className={`track-card ${isSelected ? 'active' : ''}`}
                     >
                       <div className="track-card-top">
-                        <span className="track-badge">{t.badge || 'Track'}</span>
+                        <span className="track-badge">{t.badge || 'Pass'}</span>
                         <div className={`track-checkbox-pill ${isSelected ? 'checked' : ''}`}>
-                          {isSelected ? '✓ Selected' : allowMultiSelect ? '+ Add' : 'Select'}
+                          {isSelected ? '✓ Selected' : 'Select'}
                         </div>
                       </div>
 
@@ -310,6 +277,25 @@ export default function Contact() {
                   );
                 })}
               </div>
+
+              {selectedTicket?.needsDomainChoice && (
+                <div className="form-grid" style={{ marginTop: '1.25rem' }}>
+                  <div className="form-group full-width">
+                    <label htmlFor="basicDomain">Choose Your 1 Personal Interview Domain</label>
+                    <select
+                      id="basicDomain"
+                      name="basicDomain"
+                      value={basicDomain}
+                      onChange={(e) => setBasicDomain(e.target.value)}
+                      required
+                    >
+                      <option value="Tech">Technical (Software / DSA / IT)</option>
+                      <option value="Core">Core Engineering</option>
+                      <option value="Non-Tech">Non-Technical (Consulting / Product / HR)</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Step 2: Academic & Personal Details */}

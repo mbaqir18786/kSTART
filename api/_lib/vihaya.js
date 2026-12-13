@@ -1,132 +1,38 @@
 import crypto from 'node:crypto';
+import { TICKETS, TICKET_MAP } from '../../src/data/tickets.js';
 
 export const VIHAYA_BASE_URL = 'https://vihaya.app/api/v1';
+
+export const DEFAULT_VIHAYA_EVENT_ID = 'dvvs1deCvOVor1lGtfPm';
 
 export const DEFAULT_GOOGLE_SHEETS_URL =
   'https://script.google.com/macros/s/AKfycbzg4BDQ-WArUOngDa6oE94DvEvdeHohMEoBrSUJrIpnWT09cjbh-JOoN5sUPZGWIx2H/exec';
 
-export const PASS_CATALOG = {
-  tech: { id: 'tech', name: 'Technical Interview', price: 50, envVar: 'VIHAYA_EVENT_TECH' },
-  'non-tech': { id: 'non-tech', name: 'Non-Technical Interview', price: 40, envVar: 'VIHAYA_EVENT_NON_TECH' },
-  mock: { id: 'mock', name: 'Mock Interview', price: 30, envVar: 'VIHAYA_EVENT_MOCK' },
-};
-
-export const COMBO_DEFINITIONS = {
-  tech: {
-    key: 'tech',
-    envVar: 'VIHAYA_EVENT_TECH',
-    amountRupees: 50,
-    label: 'Technical Interview',
-    isCombo: false,
-  },
-  'non-tech': {
-    key: 'non-tech',
-    envVar: 'VIHAYA_EVENT_NON_TECH',
-    amountRupees: 40,
-    label: 'Non-Technical Interview',
-    isCombo: false,
-  },
-  mock: {
-    key: 'mock',
-    envVar: 'VIHAYA_EVENT_MOCK',
-    amountRupees: 30,
-    label: 'Mock Interview',
-    isCombo: false,
-  },
-  'mock+non-tech': {
-    key: 'mock+non-tech',
-    envVar: 'VIHAYA_EVENT_NON_TECH_MOCK',
-    amountRupees: 70,
-    label: 'Non-Technical Interview, Mock Interview',
-    isCombo: true,
-  },
-  'mock+tech': {
-    key: 'mock+tech',
-    envVar: 'VIHAYA_EVENT_TECH_MOCK',
-    amountRupees: 80,
-    label: 'Technical Interview, Mock Interview',
-    isCombo: true,
-  },
-  'non-tech+tech': {
-    key: 'non-tech+tech',
-    envVar: 'VIHAYA_EVENT_TECH_NON_TECH',
-    amountRupees: 90,
-    label: 'Technical Interview, Non-Technical Interview',
-    isCombo: true,
-  },
-  'mock+non-tech+tech': {
-    key: 'mock+non-tech+tech',
-    envVar: 'VIHAYA_EVENT_ALL',
-    amountRupees: 120,
-    label: 'Technical Interview, Non-Technical Interview, Mock Interview',
-    isCombo: true,
-  },
-};
-
-export function normalizeComboKey(selectedTicketIds) {
-  if (!Array.isArray(selectedTicketIds) || selectedTicketIds.length === 0) return '';
-  const uniqueValid = Array.from(
-    new Set(
-      selectedTicketIds
-        .map((id) => String(id || '').trim().toLowerCase())
-        .filter((id) => Boolean(PASS_CATALOG[id]))
-    )
-  ).sort();
-  return uniqueValid.join('+');
+export function getVihayaEventId() {
+  return String(process.env.VIHAYA_EVENT_ID || DEFAULT_VIHAYA_EVENT_ID).trim();
 }
 
-function parseJsonEventMap() {
-  const raw = process.env.VIHAYA_EVENT_MAP;
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-export function resolveEventIdForCombo(comboKey) {
-  const def = COMBO_DEFINITIONS[comboKey];
-  if (!def) return { definition: null, eventId: '' };
-
-  const jsonMap = parseJsonEventMap();
-  let eventId = String(jsonMap[comboKey] || process.env[def.envVar] || '').trim();
-
-  // Single-event fallback only when explicitly set for generic tests on tech
-  if (!eventId && comboKey === 'tech' && process.env.VIHAYA_EVENT_ID) {
-    eventId = String(process.env.VIHAYA_EVENT_ID).trim();
-  }
-
-  return { definition: def, eventId };
+export function resolveSelectedPass(selectedTicketId, selectedTicketIds) {
+  const rawId =
+    selectedTicketId ||
+    (Array.isArray(selectedTicketIds) && selectedTicketIds.length > 0 ? selectedTicketIds[0] : '');
+  const cleanId = String(rawId || '').trim().toLowerCase();
+  return TICKET_MAP[cleanId] || null;
 }
 
 export function getPublicPassConfig() {
-  const apiKeyConfigured = Boolean(process.env.VIHAYA_API_KEY);
-  const configuredKeys = [];
-  const missingKeys = [];
-
-  for (const [key, def] of Object.entries(COMBO_DEFINITIONS)) {
-    const { eventId } = resolveEventIdForCombo(key);
-    if (eventId) {
-      configuredKeys.push(key);
-    } else {
-      missingKeys.push({ key, envVar: def.envVar, amountRupees: def.amountRupees });
-    }
-  }
-
-  const singlePassesConfigured = ['tech', 'non-tech', 'mock'].filter((k) =>
-    configuredKeys.includes(k)
-  );
-  const comboKeysConfigured = configuredKeys.filter((k) => COMBO_DEFINITIONS[k]?.isCombo);
-
   return {
-    apiKeyConfigured,
-    configuredKeys,
-    singlePassesConfigured,
-    multiSelectSupported: comboKeysConfigured.length === 4,
-    anyComboConfigured: comboKeysConfigured.length > 0,
-    missingKeys,
+    apiKeyConfigured: Boolean(process.env.VIHAYA_API_KEY),
+    eventIdConfigured: Boolean(getVihayaEventId()),
+    tiers: TICKETS.map(({ id, name, price, badge, tags, desc, needsDomainChoice }) => ({
+      id,
+      name,
+      price,
+      badge,
+      tags,
+      desc,
+      needsDomainChoice: Boolean(needsDomainChoice),
+    })),
   };
 }
 

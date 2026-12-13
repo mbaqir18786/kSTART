@@ -1,41 +1,58 @@
 /**
  * KickStart 2027 — Official Ticket Passes
- * Three core interview tracks offered by Alumni Cell KJSSE:
- * 1. Technical Interview
- * 2. Non-Technical Interview
- * 3. Mock Interview
- *
- * NOTE: Prices are configurable defaults for development / testing.
- * The backend server strictly recalculates and validates all totals.
+ * Synced 1:1 with Vihaya Events ticket tiers (specialPrices).
  */
 export const TICKETS = [
   {
-    id: 'tech',
-    name: 'Technical Interview',
-    price: 1, // Trial price: ₹1
-    desc: 'Deep-dive domain interview with alumni engineers covering Data Structures, Algorithms, System Design & Core Branch Concepts.',
-    tags: 'Core / Tech Domains',
+    id: 'basic',
+    name: 'Basic – Single Interview',
+    vihayaName: 'Basic \u2013 Single Interview',
+    price: 30,
+    desc: 'Aptitude Test + GD + 1 Personal Interview (Core / Tech / Non-Tech)',
+    tags: 'Aptitude + GD + 1 PI',
+    badge: 'Starter',
+    needsDomainChoice: true
+  },
+  {
+    id: 'duo-core-nontech',
+    name: 'Duo – Core + Non-Tech',
+    vihayaName: 'Duo \u2013 Core + Non-Tech',
+    price: 40,
+    desc: 'Aptitude Test + GD + 2 Personal Interviews (Core + Non-Tech)',
+    tags: 'Aptitude + GD + 2 PI',
+    badge: 'Combo',
+    needsDomainChoice: false
+  },
+  {
+    id: 'duo-core-tech',
+    name: 'Duo – Core + Tech',
+    vihayaName: 'Duo \u2013 Core + Tech',
+    price: 50,
+    desc: 'Aptitude Test + GD + 2 Personal Interviews (Core + Tech)',
+    tags: 'Aptitude + GD + 2 PI',
     badge: 'Popular',
-    icon: '💻'
+    needsDomainChoice: false
   },
   {
-    id: 'non-tech',
-    name: 'Non-Technical Interview',
-    price: 2, // Trial price: ₹2
-    desc: 'Managerial & HR round preparation focusing on behavioral questions, case studies, situational judgment and leadership scenarios.',
-    tags: 'Consulting / Product / HR',
-    badge: 'Essential',
-    icon: '📊'
+    id: 'duo-tech-nontech',
+    name: 'Duo – Tech + Non-Tech',
+    vihayaName: 'Duo \u2013 Tech + Non-Tech',
+    price: 60,
+    desc: 'Aptitude Test + GD + 2 Personal Interviews (Tech + Non-Tech)',
+    tags: 'Aptitude + GD + 2 PI',
+    badge: 'Dual Track',
+    needsDomainChoice: false
   },
   {
-    id: 'mock',
-    name: 'Mock Interview',
-    price: 3, // Trial price: ₹3
-    desc: 'Full-simulation trial interview with real-time alumni feedback, scorecards, resume vetting and body language review.',
-    tags: 'Aptitude + Simulation + GD',
-    badge: 'Recommended',
-    icon: '🎯'
+    id: 'ultimate',
+    name: 'Ultimate – All 3 Domains',
+    vihayaName: 'Ultimate \u2013 All 3 Domains',
+    price: 80,
+    desc: 'Aptitude Test + GD + 3 Personal Interviews (Core + Tech + Non-Tech)',
+    tags: 'Aptitude + GD + 3 PI',
+    badge: 'Best Value',
+    needsDomainChoice: false
   }
 ];
 
-export const TICKET_MAP = Object.fromEntries(TICKETS.map(t => [t.id, t]));
+export const TICKET_MAP = Object.fromEntries(TICKETS.map((t) => [t.id, t]));
