@@ -66,7 +66,7 @@ export default async function handler(req, res) {
   const orderId = `KS27-${deptCode}-${Math.floor(100000 + Math.random() * 900000)}`;
 
   const siteOrigin = resolvePublicHttpsOrigin(req);
-  const callbackUrl = `${siteOrigin}/registration-status?orderId=${encodeURIComponent(orderId)}&eventId=${encodeURIComponent(eventId)}`;
+  const callbackUrl = `${siteOrigin}/registration-status`;
 
   const displayPassName = pass.needsDomainChoice
     ? `${pass.name} (${cleanDomain})`

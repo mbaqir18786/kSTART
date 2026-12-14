@@ -116,25 +116,27 @@ export default function Contact() {
 
       // Hold details locally ONLY while awaiting payment callback (never saved to DB/Sheets until verified PAID)
       try {
-        localStorage.setItem(
-          `pending_${data.orderId}`,
-          JSON.stringify({
-            orderId: data.orderId,
-            eventId: data.eventId,
-            registrationId: data.registrationId,
-            paymentLinkId: data.paymentLinkId,
-            fullName: formData.fullName.trim(),
-            rollNumber: formData.rollNumber.trim().toUpperCase(),
-            department: formData.department.toUpperCase(),
-            year: formData.year.toUpperCase(),
-            collegeEmail: formData.collegeEmail.trim().toLowerCase(),
-            phone: formData.phone.trim(),
-            selectedTicketNames: data.ticketNames || displayPassName,
-            amountRupees: data.amountRupees ?? calculatedTotal,
-            resumeName: resumeName || 'Not uploaded',
-            whyKickstart: formData.whyKickstart || ''
-          })
-        );
+        const pendingRecord = JSON.stringify({
+          orderId: data.orderId,
+          eventId: data.eventId,
+          registrationId: data.registrationId,
+          paymentLinkId: data.paymentLinkId,
+          fullName: formData.fullName.trim(),
+          rollNumber: formData.rollNumber.trim().toUpperCase(),
+          department: formData.department.toUpperCase(),
+          year: formData.year.toUpperCase(),
+          collegeEmail: formData.collegeEmail.trim().toLowerCase(),
+          phone: formData.phone.trim(),
+          selectedTicketNames: data.ticketNames || displayPassName,
+          amountRupees: data.amountRupees ?? calculatedTotal,
+          resumeName: resumeName || 'Not uploaded',
+          whyKickstart: formData.whyKickstart || ''
+        });
+        localStorage.setItem(`pending_${data.orderId}`, pendingRecord);
+        if (data.paymentLinkId) {
+          localStorage.setItem(`pending_plink_${data.paymentLinkId}`, pendingRecord);
+        }
+        localStorage.setItem('pending_latest', pendingRecord);
       } catch {
         // localStorage unavailable; server signed cookie carries session across redirect
       }

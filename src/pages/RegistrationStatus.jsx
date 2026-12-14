@@ -41,8 +41,13 @@ export default function RegistrationStatus() {
     window.scrollTo(0, 0);
 
     // 1. If already verified locally on page reload, render pass without re-saving
-    if (orderId) {
-      const cachedVerified = getSafeStoredJson(`verified_${orderId}`);
+    const cachedKey = orderId
+      ? `verified_${orderId}`
+      : razorpayPaymentId
+        ? `verified_pay_${razorpayPaymentId}`
+        : '';
+    if (cachedKey) {
+      const cachedVerified = getSafeStoredJson(cachedKey);
       if (cachedVerified && cachedVerified.paymentStatus === 'VERIFIED_PAID') {
         setStatusData(cachedVerified);
         setError(null);
@@ -89,14 +94,18 @@ export default function RegistrationStatus() {
 
     async function verifyWithServer() {
       setLoading(true);
-      const pendingLocal = orderId ? getSafeStoredJson(`pending_${orderId}`) : null;
+      const pendingLocal =
+        (orderId && getSafeStoredJson(`pending_${orderId}`)) ||
+        (razorpayPaymentLinkId && getSafeStoredJson(`pending_plink_${razorpayPaymentLinkId}`)) ||
+        getSafeStoredJson('pending_latest') ||
+        null;
 
       try {
         const res = await fetch('/api/vihaya/confirm-payment', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            orderId,
+            orderId: orderId || pendingLocal?.orderId || '',
             eventId: eventId || pendingLocal?.eventId || '',
             registrationId: pendingLocal?.registrationId || '',
             paymentId: razorpayPaymentId,
@@ -140,7 +149,11 @@ export default function RegistrationStatus() {
         try {
           localStorage.setItem(`synced_${resolvedOrderId}`, '1');
           localStorage.setItem(`verified_${resolvedOrderId}`, JSON.stringify(confirmed));
+          localStorage.setItem(`verified_pay_${razorpayPaymentId}`, JSON.stringify(confirmed));
           if (orderId) localStorage.removeItem(`pending_${orderId}`);
+          if (resolvedOrderId) localStorage.removeItem(`pending_${resolvedOrderId}`);
+          if (razorpayPaymentLinkId) localStorage.removeItem(`pending_plink_${razorpayPaymentLinkId}`);
+          localStorage.removeItem('pending_latest');
         } catch {
           // ignore storage quota
         }
