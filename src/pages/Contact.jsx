@@ -152,7 +152,20 @@ export default function Contact() {
   return (
     <div className="page contact-page">
       <section className="contact-section">
-        {/* Left Column: Event Context & Live Order Summary */}
+        {/* Mobile & Tablet Compact Header (shown <= 1100px so the form starts right at the top) */}
+        <header className="contact-mobile-header">
+          <div className="mobile-header-top">
+            <span className="contact-eyebrow">✦ Official Drive · Alumni Cell KJSCE</span>
+            <span className="mobile-schedule-pill">03–08 Feb · KJSCE</span>
+          </div>
+          <h1>Candidate Registration</h1>
+          <div className="mobile-selected-strip">
+            <span className="mobile-strip-label">Selected: {displayPassName}</span>
+            <span className="mobile-strip-price">₹{calculatedTotal}.00</span>
+          </div>
+        </header>
+
+        {/* Left Column: Event Context & Live Order Summary (desktop sidebar; below form on mobile/tablet) */}
         <aside className="contact-left">
           <div className="contact-header">
             <span className="contact-eyebrow">✦ Official Drive · Alumni Cell KJSCE</span>
@@ -252,13 +265,14 @@ export default function Contact() {
               </div>
 
               <div className="tracks-grid">
-                {TICKETS.map((t) => {
+                {TICKETS.map((t, index) => {
                   const isSelected = selectedTicketId === t.id;
+                  const isFeaturedFull = index === TICKETS.length - 1;
                   return (
                     <div
                       key={t.id}
                       onClick={() => setSelectedTicketId(t.id)}
-                      className={`track-card ${isSelected ? 'active' : ''}`}
+                      className={`track-card ${isSelected ? 'active' : ''} ${isFeaturedFull ? 'track-card-featured' : ''}`}
                     >
                       <div className="track-card-top">
                         <span className="track-badge">{t.badge || 'Pass'}</span>
@@ -267,9 +281,13 @@ export default function Contact() {
                         </div>
                       </div>
 
-                      <h4 className="track-name">{t.name}</h4>
-                      <p className="track-tags">{t.tags}</p>
-                      <p className="track-desc">{t.desc}</p>
+                      <div className="track-card-body">
+                        <div className="track-title-group">
+                          <h4 className="track-name">{t.name}</h4>
+                          <p className="track-tags">{t.tags}</p>
+                        </div>
+                        <p className="track-desc">{t.desc}</p>
+                      </div>
 
                       <div className="track-card-bottom">
                         <span className="track-price-label">Registration Pass</span>
@@ -465,6 +483,14 @@ export default function Contact() {
 
             {/* Step 4: Terms & Proceed */}
             <div className="form-checkout-footer">
+              <div className="mobile-inline-summary">
+                <div>
+                  <span className="mobile-summary-label">Selected Pass</span>
+                  <p className="mobile-summary-name">{displayPassName}</p>
+                </div>
+                <span className="mobile-summary-total">₹{calculatedTotal}.00</span>
+              </div>
+
               <label className="checkbox-container" htmlFor="terms">
                 <input
                   type="checkbox"
@@ -474,7 +500,6 @@ export default function Contact() {
                   checked={formData.terms}
                   onChange={handleInputChange}
                 />
-                <span className="custom-check" />
                 <span className="checkbox-text">
                   I confirm that all candidate details are accurate and agree to proceed to payment to complete my pass registration.
                 </span>

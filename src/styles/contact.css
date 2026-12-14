@@ -7,6 +7,7 @@
   min-height: 100vh;
   background-color: var(--bg);
   color: var(--fg);
+  overflow-x: clip;
 }
 
 .contact-section {
@@ -18,6 +19,74 @@
   grid-template-columns: 1fr 1.35fr;
   gap: 4.5rem;
   align-items: flex-start;
+}
+
+/* Mobile-only compact header (hidden on desktop) */
+.contact-mobile-header {
+  display: none;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mobile-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mobile-schedule-pill {
+  font-family: "supply-mono";
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.6rem;
+  border-radius: 100px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--accent2);
+}
+
+.contact-mobile-header h1 {
+  font-family: "rader";
+  font-style: italic;
+  font-weight: 700;
+  text-transform: uppercase;
+  line-height: 0.95;
+  font-size: clamp(2rem, 7vw, 3rem);
+  color: var(--fg);
+  letter-spacing: -0.02em;
+}
+
+.mobile-selected-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--bg2);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0.75rem;
+}
+
+.mobile-strip-label {
+  font-family: "formula-narrow";
+  font-size: 0.88rem;
+  color: var(--accent2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mobile-strip-price {
+  font-family: "supply-mono";
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
 }
 
 /* ════════════════════════════════════════════════════════════
@@ -221,7 +290,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #10b981;
+  background: #ffffff;
 }
 
 /* Contact Info Items */
@@ -345,6 +414,8 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
   padding-bottom: 0.5rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -369,21 +440,39 @@
 /* ── Pass Selection Cards ── */
 .tracks-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 1.15rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
 }
 
 .track-card {
   background: rgba(255, 255, 255, 0.02);
   border: 1.5px solid rgba(255, 255, 255, 0.15);
   border-radius: 1rem;
-  padding: 1.35rem 1.25rem;
+  padding: 1.25rem 1.2rem;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.6rem;
   transition: all 0.25s ease;
   position: relative;
+  min-width: 0;
+}
+
+.track-card-featured {
+  grid-column: 1 / -1;
+}
+
+.track-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  flex-grow: 1;
+}
+
+.track-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
 .track-card:hover {
@@ -531,13 +620,15 @@
   background-color: var(--bg);
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   border-radius: 0.75rem;
-  padding: 0.95rem 1.15rem;
+  padding: 0.9rem 1.1rem;
   color: var(--fg);
   font-family: "formula-narrow";
   font-size: 1rem;
   font-weight: 400;
   transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
   width: 100%;
+  min-width: 0;
+  min-height: 48px;
   outline: none;
 }
 
@@ -675,6 +766,41 @@
   border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
+.mobile-inline-summary {
+  display: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--bg);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 0.75rem;
+}
+
+.mobile-summary-label {
+  font-family: "supply-mono";
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent4);
+}
+
+.mobile-summary-name {
+  font-family: "formula-narrow";
+  font-size: 0.95rem;
+  color: var(--fg);
+  margin-top: 0.15rem;
+}
+
+.mobile-summary-total {
+  font-family: "rader";
+  font-style: italic;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
 .checkbox-container {
   display: flex;
   align-items: flex-start;
@@ -741,51 +867,161 @@
 }
 
 /* ════════════════════════════════════════════════════════════
-   RESPONSIVENESS
+   RESPONSIVENESS (Laptops, Tablets & Phones)
    ════════════════════════════════════════════════════════════ */
+@media (max-width: 1240px) {
+  .contact-section {
+    padding: 8rem 2rem 5rem;
+    gap: 3rem;
+  }
+
+  .contact-form-container {
+    padding: 2.5rem 2rem;
+  }
+}
+
 @media (max-width: 1100px) {
   .contact-section {
     grid-template-columns: 1fr;
-    gap: 3.5rem;
-    padding: 7rem 2rem 4rem;
+    gap: 2rem;
+    padding: 6.25rem 1.75rem 4rem;
+  }
+
+  .contact-mobile-header {
+    display: flex;
+    order: 1;
+  }
+
+  .contact-form-container {
+    order: 2;
   }
 
   .contact-left {
+    order: 3;
     position: static;
+    gap: 1.75rem;
+    padding-top: 0.5rem;
+  }
+
+  .contact-left .contact-header,
+  .contact-left .live-summary-card {
+    display: none;
+  }
+
+  .mobile-inline-summary {
+    display: flex;
   }
 }
 
 @media (max-width: 768px) {
+  .contact-section {
+    padding: 6rem 1.25rem 3.5rem;
+    gap: 1.5rem;
+  }
+
   .contact-form-container {
-    padding: 2.25rem 1.5rem;
+    padding: 1.75rem 1.35rem;
     box-shadow: 4px 4px 0px var(--fg);
+  }
+
+  .form-header {
+    margin-bottom: 1.5rem;
+    padding-bottom: 1rem;
+  }
+
+  .contact-form {
+    gap: 1.75rem;
   }
 
   .form-grid {
     grid-template-columns: 1fr;
-    gap: 1.15rem;
+    gap: 1rem;
   }
+}
 
+@media (max-width: 640px) {
   .tracks-grid {
     grid-template-columns: 1fr;
+    gap: 0.7rem;
+  }
+
+  .track-card-featured {
+    grid-column: auto;
+  }
+
+  .track-card {
+    padding: 0.95rem 1rem;
+    border-radius: 0.85rem;
+    gap: 0.45rem;
+  }
+
+  .track-card-top {
+    gap: 0.5rem;
+  }
+
+  .track-card-body {
+    gap: 0.25rem;
+  }
+
+  .track-title-group {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .track-name {
+    font-size: 1.05rem;
+    margin-top: 0;
+  }
+
+  .track-desc {
+    font-size: 0.78rem;
+    line-height: 1.35;
+  }
+
+  .track-card-bottom {
+    padding-top: 0.55rem;
+    margin-top: 0.2rem;
+  }
+
+  .track-price {
+    font-size: 1.15rem;
   }
 }
 
 @media (max-width: 480px) {
   .contact-section {
-    padding: 5.5rem 1rem 3rem;
+    padding: 5.75rem 0.9rem 3rem;
+    gap: 1.25rem;
   }
 
   .contact-form-container {
-    padding: 1.75rem 1.15rem;
-    border-radius: 1.15rem;
+    padding: 1.4rem 1rem;
+    border-radius: 1rem;
+    box-shadow: 3px 3px 0px var(--fg);
   }
 
-  .contact-header h1 {
-    font-size: 2.25rem;
+  .contact-mobile-header h1 {
+    font-size: 2rem;
   }
 
   .form-header h2 {
-    font-size: 1.65rem;
+    font-size: 1.5rem;
+  }
+
+  .form-block-header h3 {
+    font-size: 1.1rem;
+  }
+
+  .checkout-submit-btn {
+    padding: 1rem 1.25rem;
+    font-size: 0.75rem;
+  }
+
+  .editorial-pillars {
+    padding: 1.25rem 0;
+    gap: 1rem;
   }
 }
