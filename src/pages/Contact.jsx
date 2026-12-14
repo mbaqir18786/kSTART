@@ -1,9 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { TICKETS, TICKET_MAP } from '../data/tickets';
+import { sendToGoogleSheets } from '../services/sheets';
+
+function loadRazorpayCheckoutScript() {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener('error', () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 export default function Contact() {
   const location = useLocation();
+  const navigate = useNavigate();
 
   // Selected ticket pass (1:1 with Vihaya ticket tiers)
   const [selectedTicketId, setSelectedTicketId] = useState(() => {
@@ -13,6 +35,7 @@ export default function Contact() {
 
   const [basicDomain, setBasicDomain] = useState('Tech');
   const [submitting, setSubmitting] = useState(false);
+  const [statusLabel, setStatusLabel] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [resumeName, setResumeName] = useState('');
 
@@ -84,68 +107,199 @@ export default function Contact() {
     }
 
     setSubmitting(true);
+    setStatusLabel('Opening Razorpay Checkout...');
 
-    try {
-      // Create Vihaya payment link ONLY — candidate details are NOT saved to Google Sheets yet
-      const res = await fetch('/api/vihaya/create-payment', {
+    const requestBody = {
+      fullName: formData.fullName,
+      rollNumber: formData.rollNumber,
+      department: formData.department,
+      year: formData.year,
+      collegeEmail: formData.collegeEmail,
+      phone: formData.phone,
+      selectedTicketId: selectedTicket.id,
+      basicDomain: selectedTicket.needsDomainChoice ? basicDomain : '',
+      resumeName: resumeName || 'Not uploaded',
+      whyKickstart: formData.whyKickstart || ''
+    };
+
+    const startLinkFallback = async () => {
+      setStatusLabel('Redirecting to Payment Link...');
+      const linkRes = await fetch('/api/vihaya/create-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: formData.fullName,
-          rollNumber: formData.rollNumber,
-          department: formData.department,
-          year: formData.year,
-          collegeEmail: formData.collegeEmail,
-          phone: formData.phone,
-          selectedTicketId: selectedTicket.id,
-          basicDomain: selectedTicket.needsDomainChoice ? basicDomain : '',
-          resumeName: resumeName || 'Not uploaded',
-          whyKickstart: formData.whyKickstart || ''
-        })
+        body: JSON.stringify({ ...requestBody, paymentMode: 'link' })
       });
-
-      const contentType = res.headers.get('content-type') || '';
-      const data = contentType.includes('application/json') ? await res.json() : null;
-
-      if (!res.ok || !data?.paymentLinkUrl) {
-        throw new Error(
-          data?.error ||
-            `Payment session could not be created (HTTP ${res.status}). Ensure Vihaya API key is configured.`
-        );
+      const linkCt = linkRes.headers.get('content-type') || '';
+      const linkData = linkCt.includes('application/json') ? await linkRes.json() : null;
+      if (!linkRes.ok || !linkData?.paymentLinkUrl) {
+        throw new Error(linkData?.error || `Payment session could not be created (HTTP ${linkRes.status}).`);
       }
-
-      // Hold details locally ONLY while awaiting payment callback (never saved to DB/Sheets until verified PAID)
       try {
         const pendingRecord = JSON.stringify({
-          orderId: data.orderId,
-          eventId: data.eventId,
-          registrationId: data.registrationId,
-          paymentLinkId: data.paymentLinkId,
+          orderId: linkData.orderId,
+          eventId: linkData.eventId,
+          registrationId: linkData.registrationId,
+          paymentLinkId: linkData.paymentLinkId,
           fullName: formData.fullName.trim(),
           rollNumber: formData.rollNumber.trim().toUpperCase(),
           department: formData.department.toUpperCase(),
           year: formData.year.toUpperCase(),
           collegeEmail: formData.collegeEmail.trim().toLowerCase(),
           phone: formData.phone.trim(),
-          selectedTicketNames: data.ticketNames || displayPassName,
-          amountRupees: data.amountRupees ?? calculatedTotal,
+          selectedTicketNames: linkData.ticketNames || displayPassName,
+          amountRupees: linkData.amountRupees ?? calculatedTotal,
           resumeName: resumeName || 'Not uploaded',
           whyKickstart: formData.whyKickstart || ''
         });
-        localStorage.setItem(`pending_${data.orderId}`, pendingRecord);
-        if (data.paymentLinkId) {
-          localStorage.setItem(`pending_plink_${data.paymentLinkId}`, pendingRecord);
+        localStorage.setItem(`pending_${linkData.orderId}`, pendingRecord);
+        if (linkData.paymentLinkId) {
+          localStorage.setItem(`pending_plink_${linkData.paymentLinkId}`, pendingRecord);
         }
         localStorage.setItem('pending_latest', pendingRecord);
       } catch {
-        // localStorage unavailable; server signed cookie carries session across redirect
+        // ignore storage errors
+      }
+      window.location.href = linkData.paymentLinkUrl;
+    };
+
+    try {
+      // 1. Create Vihaya Razorpay order — candidate details are NOT saved to Google Sheets yet
+      const [res, scriptLoaded] = await Promise.all([
+        fetch('/api/vihaya/create-payment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        }),
+        loadRazorpayCheckoutScript()
+      ]);
+
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json') ? await res.json() : null;
+
+      if (!res.ok || !data?.vihayaOrderId || !data?.key) {
+        throw new Error(
+          data?.error ||
+            `Payment session could not be created (HTTP ${res.status}). Ensure Vihaya API key is configured.`
+        );
       }
 
-      window.location.href = data.paymentLinkUrl;
+      // Automatic fallback to hosted rzp.io link if Razorpay script was blocked (e.g. ad-blocker)
+      if (!scriptLoaded || !window.Razorpay) {
+        await startLinkFallback();
+        return;
+      }
+
+      const candidateData = {
+        orderId: data.orderId,
+        eventId: data.eventId,
+        registrationId: data.registrationId,
+        vihayaOrderId: data.vihayaOrderId,
+        fullName: formData.fullName.trim(),
+        rollNumber: formData.rollNumber.trim().toUpperCase(),
+        department: formData.department.toUpperCase(),
+        year: formData.year.toUpperCase(),
+        collegeEmail: formData.collegeEmail.trim().toLowerCase(),
+        phone: formData.phone.trim(),
+        selectedTicketNames: data.ticketNames || displayPassName,
+        amountRupees: data.amountRupees ?? calculatedTotal,
+        resumeName: resumeName || 'Not uploaded',
+        whyKickstart: formData.whyKickstart || ''
+      };
+
+      const rzp = new window.Razorpay({
+        key: data.key,
+        amount: data.amountPaise,
+        currency: data.currency || 'INR',
+        name: "KickStart '27 · Alumni Cell",
+        description: candidateData.selectedTicketNames,
+        order_id: data.vihayaOrderId,
+        prefill: {
+          name: candidateData.fullName,
+          email: candidateData.collegeEmail,
+          contact: candidateData.phone
+        },
+        theme: { color: '#09090b' },
+        modal: {
+          ondismiss: () => {
+            setSubmitting(false);
+            setStatusLabel('');
+            setErrorMsg('Payment was cancelled. Your registration was not saved.');
+          }
+        },
+        handler: async (response) => {
+          setSubmitting(true);
+          setStatusLabel('Verifying Payment & Issuing Pass...');
+          try {
+            const confirmRes = await fetch('/api/vihaya/confirm-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                orderId: data.orderId,
+                vihayaOrderId: response.razorpay_order_id || data.vihayaOrderId,
+                eventId: data.eventId,
+                registrationId: data.registrationId,
+                paymentId: response.razorpay_payment_id,
+                candidateData
+              })
+            });
+            const confirmCt = confirmRes.headers.get('content-type') || '';
+            const confirmData = confirmCt.includes('application/json') ? await confirmRes.json() : null;
+
+            if (!confirmRes.ok || !confirmData?.verified || !confirmData?.registration) {
+              throw new Error(confirmData?.error || 'Payment verification failed. Registration was not saved.');
+            }
+
+            const confirmed = confirmData.registration;
+            const resolvedOrderId = confirmed.orderId || data.orderId;
+
+            if (!confirmData.sheetSynced && !localStorage.getItem(`synced_${resolvedOrderId}`)) {
+              await sendToGoogleSheets({
+                action: 'REGISTER',
+                orderId: resolvedOrderId,
+                fullName: confirmed.studentName || candidateData.fullName,
+                rollNumber: confirmed.rollNumber || candidateData.rollNumber,
+                department: String(confirmed.department || candidateData.department).toUpperCase(),
+                year: String(confirmed.year || candidateData.year).toUpperCase(),
+                collegeEmail: confirmed.email || candidateData.collegeEmail,
+                phone: confirmed.phone || candidateData.phone,
+                selectedTicketNames: confirmed.ticketNames || candidateData.selectedTicketNames,
+                amountRupees: Number(confirmed.amountRupees || candidateData.amountRupees),
+                resumeName: confirmed.resumeName || candidateData.resumeName,
+                whyKickstart: confirmed.whyKickstart || candidateData.whyKickstart,
+                paid: 'PAID',
+                utr: response.razorpay_payment_id
+              });
+            }
+
+            try {
+              localStorage.setItem(`synced_${resolvedOrderId}`, '1');
+              localStorage.setItem(`verified_${resolvedOrderId}`, JSON.stringify(confirmed));
+            } catch {
+              // ignore storage quota
+            }
+
+            navigate(`/registration-status?orderId=${encodeURIComponent(resolvedOrderId)}`);
+          } catch (confirmErr) {
+            setErrorMsg(confirmErr.message || 'Could not verify payment. Please contact Alumni Cell if debited.');
+            setSubmitting(false);
+            setStatusLabel('');
+          }
+        }
+      });
+
+      rzp.on('payment.failed', (failEvent) => {
+        const desc = failEvent?.error?.description || 'Payment failed or declined.';
+        setErrorMsg(`${desc} Your registration was not saved.`);
+        setSubmitting(false);
+        setStatusLabel('');
+      });
+
+      rzp.open();
     } catch (err) {
       console.error('[Registration Error]:', err);
       setErrorMsg(err.message || 'Failed to start payment checkout. Please try again.');
       setSubmitting(false);
+      setStatusLabel('');
     }
   };
 
@@ -511,7 +665,7 @@ export default function Contact() {
                 disabled={submitting}
               >
                 {submitting ? (
-                  <span>Redirecting to Secure Payment...</span>
+                  <span>{statusLabel || 'Opening Razorpay Checkout...'}</span>
                 ) : (
                   <span>Proceed to Payment · ₹{calculatedTotal}.00 →</span>
                 )}

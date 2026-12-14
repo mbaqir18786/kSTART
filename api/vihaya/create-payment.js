@@ -31,6 +31,7 @@ export default async function handler(req, res) {
     basicDomain,
     resumeName,
     whyKickstart,
+    paymentMode,
   } = body;
 
   const cleanName = String(fullName || '').trim();
@@ -60,13 +61,11 @@ export default async function handler(req, res) {
     });
   }
 
+  const useLinkMode = paymentMode === 'link';
   const eventId = getVihayaEventId();
   const deptCode = String(department || 'KJSCE').trim().toUpperCase();
   const yearCode = String(year || '').trim().toUpperCase();
-  const orderId = `KS27-${deptCode}-${Math.floor(100000 + Math.random() * 900000)}`;
-
-  const siteOrigin = resolvePublicHttpsOrigin(req);
-  const callbackUrl = `${siteOrigin}/registration-status`;
+  const ksOrderId = `KS27-${deptCode}-${Math.floor(100000 + Math.random() * 900000)}`;
 
   const displayPassName = pass.needsDomainChoice
     ? `${pass.name} (${cleanDomain})`
@@ -78,22 +77,31 @@ export default async function handler(req, res) {
     Year: yearCode,
     'Pass Tier': displayPassName,
     Resume: String(resumeName || 'Not uploaded').slice(0, 120),
-    'Order Reference': orderId,
+    'Order Reference': ksOrderId,
   };
   if (whyKickstart && String(whyKickstart).trim()) {
     customFields['Focus Areas'] = String(whyKickstart).trim().slice(0, 300);
   }
 
+  const vihayaPayload = {
+    name: cleanName,
+    email: cleanEmail,
+    phone: cleanPhone,
+    specialPrice: pass.vihayaName,
+    customFields,
+  };
+
+  if (useLinkMode) {
+    const siteOrigin = resolvePublicHttpsOrigin(req);
+    vihayaPayload.paymentMode = 'link';
+    vihayaPayload.callbackUrl = `${siteOrigin}/registration-status`;
+  }
+
   try {
-    const vihayaRes = await vihayaPost(`/events/${encodeURIComponent(eventId)}/register`, {
-      name: cleanName,
-      email: cleanEmail,
-      phone: cleanPhone,
-      specialPrice: pass.vihayaName,
-      customFields,
-      paymentMode: 'link',
-      callbackUrl,
-    });
+    const vihayaRes = await vihayaPost(
+      `/events/${encodeURIComponent(eventId)}/register`,
+      vihayaPayload
+    );
 
     if (!vihayaRes.ok) {
       const msg =
@@ -101,23 +109,37 @@ export default async function handler(req, res) {
       return res.status(vihayaRes.status >= 400 ? vihayaRes.status : 502).json({ error: msg });
     }
 
-    const { registrationId, paymentLinkId, paymentLinkUrl, amount, currency } = vihayaRes.data;
+    const {
+      registrationId,
+      orderId: vihayaOrderId,
+      key,
+      amount,
+      currency,
+      paymentLinkId,
+      paymentLinkUrl,
+    } = vihayaRes.data;
 
-    // Strictly prevent bypassing payment if no Razorpay payment link was returned
-    if (!paymentLinkUrl || !paymentLinkId) {
+    if (useLinkMode && (!paymentLinkUrl || !paymentLinkId)) {
+      return res.status(400).json({
+        error: 'Vihaya did not return a payment link for this ticket tier.',
+      });
+    }
+
+    if (!useLinkMode && (!vihayaOrderId || !key || !amount)) {
       return res.status(400).json({
         error:
-          'Vihaya did not return a payment link for this ticket tier. Check that your event and ticket tiers are published as Paid.',
+          'Vihaya did not return a Razorpay checkout order. Ensure the event and ticket tiers are published as Paid.',
       });
     }
 
     const resolvedRupees = amount ? Number(amount) / 100 : pass.price;
 
     const candidateData = {
-      orderId,
+      orderId: ksOrderId,
       eventId,
       registrationId,
-      paymentLinkId,
+      vihayaOrderId: vihayaOrderId || '',
+      paymentLinkId: paymentLinkId || '',
       fullName: cleanName,
       rollNumber: cleanRoll,
       department: deptCode,
@@ -136,11 +158,16 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       success: true,
-      orderId,
+      paymentMode: useLinkMode ? 'link' : 'checkout',
+      orderId: ksOrderId,
       eventId,
       registrationId,
-      paymentLinkId,
-      paymentLinkUrl,
+      vihayaOrderId: vihayaOrderId || null,
+      key: key || null,
+      amountPaise: amount ? Number(amount) : Math.round(resolvedRupees * 100),
+      currency: currency || 'INR',
+      paymentLinkId: paymentLinkId || null,
+      paymentLinkUrl: paymentLinkUrl || null,
       amountRupees: resolvedRupees,
       ticketNames: displayPassName,
     });

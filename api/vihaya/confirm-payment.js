@@ -25,6 +25,7 @@ export default async function handler(req, res) {
 
   const requestedOrderId = String(body.orderId || '').trim();
   const paymentId = String(body.paymentId || '').trim();
+  const vihayaOrderIdFromClient = String(body.vihayaOrderId || '').trim();
   const paymentLinkIdFromClient = String(body.paymentLinkId || '').trim();
   const eventIdFromClient = String(body.eventId || '').trim();
   const registrationIdFromClient = String(body.registrationId || '').trim();
@@ -60,35 +61,44 @@ export default async function handler(req, res) {
   const registrationId = useCookie
     ? pendingFromCookie.registrationId
     : registrationIdFromClient;
+  const vihayaOrderId = useCookie
+    ? pendingFromCookie.vihayaOrderId || vihayaOrderIdFromClient
+    : vihayaOrderIdFromClient;
   const paymentLinkId = useCookie
     ? pendingFromCookie.paymentLinkId || paymentLinkIdFromClient
     : paymentLinkIdFromClient;
 
-  if (!eventId || !registrationId || !paymentLinkId) {
+  if (!eventId || !registrationId || (!vihayaOrderId && !paymentLinkId)) {
     return res.status(400).json({
       verified: false,
       error:
-        'Missing payment session details (event, registration, or link reference). Cannot confirm payment.',
+        'Missing payment session details (event, registration, or order reference). Cannot confirm payment.',
     });
   }
 
-  // If Razorpay sent a different plink_ id than our signed session, reject immediately
-  if (useCookie && paymentLinkIdFromClient && pendingFromCookie.paymentLinkId !== paymentLinkIdFromClient) {
+  if (useCookie && paymentLinkIdFromClient && pendingFromCookie.paymentLinkId && pendingFromCookie.paymentLinkId !== paymentLinkIdFromClient) {
     return res.status(400).json({
       verified: false,
       error: 'Payment link reference mismatch.',
     });
   }
 
+  if (useCookie && vihayaOrderIdFromClient && pendingFromCookie.vihayaOrderId && pendingFromCookie.vihayaOrderId !== vihayaOrderIdFromClient) {
+    return res.status(400).json({
+      verified: false,
+      error: 'Payment order reference mismatch.',
+    });
+  }
+
+  const confirmPayload = vihayaOrderId
+    ? { registrationId, orderId: vihayaOrderId, paymentId }
+    : { registrationId, paymentLinkId, paymentId };
+
   try {
     // Step 2: Confirm payment strictly with Vihaya (verifies against Razorpay)
     const confirmRes = await vihayaPost(
       `/events/${encodeURIComponent(eventId)}/register`,
-      {
-        registrationId,
-        paymentId,
-        paymentLinkId,
-      }
+      confirmPayload
     );
 
     if (!confirmRes.ok) {
@@ -109,6 +119,7 @@ export default async function handler(req, res) {
           orderId: requestedOrderId || registrationId,
           eventId,
           registrationId,
+          vihayaOrderId,
           paymentLinkId,
         };
 
@@ -137,7 +148,6 @@ export default async function handler(req, res) {
 
     const verifiedCookieToken = signSessionToken({
       ...verifiedPayload,
-      // Keep cookie compact
       whyKickstart: undefined,
     });
 
